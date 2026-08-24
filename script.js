@@ -2,7 +2,7 @@
 // CONFIGURATION
 // ============================================================
 // IMPORTANT: Replace this URL with your NEW deployment URL
-const API_URL = "https://script.google.com/macros/s/YOUR_NEW_DEPLOYMENT_ID/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbzMYlcXgjiJ-O4NSOLa7t1zRQZTwo20Lz3aP8VuGlrLP0nzFgANnGLn8tT1QMRPeYnT/exec";
 const TIMEZONE = "Africa/Lubumbashi";
 
 // ============================================================
