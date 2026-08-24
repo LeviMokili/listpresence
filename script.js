@@ -1,7 +1,8 @@
 // ============================================================
 // CONFIGURATION
 // ============================================================
-const API_URL = "https://script.google.com/macros/s/AKfycbyIeljhts2wJICtRb0LNoiMOtmZTOFWt07Dc-w7a7vbZQnW4_hyQ0uE_hnzooh3Ax19/exec";
+// IMPORTANT: Replace this URL with your NEW deployment URL
+const API_URL = "https://script.google.com/macros/s/YOUR_NEW_DEPLOYMENT_ID/exec";
 const TIMEZONE = "Africa/Lubumbashi";
 
 // ============================================================
@@ -82,27 +83,82 @@ function handleCategorieChange() {
 }
 
 // ============================================================
-// CHARGEMENT DES EMPLOYÉS - DIRECT ACCESS (NO PROXY)
+// FETCH WITH CORS - Handles CORS properly
+// ============================================================
+async function fetchWithCors(url, options = {}) {
+    try {
+        // Add timestamp to prevent caching
+        const separator = url.includes('?') ? '&' : '?';
+        const urlWithTimestamp = `${url}${separator}_=${Date.now()}`;
+        
+        const response = await fetch(urlWithTimestamp, {
+            ...options,
+            mode: 'cors',
+            cache: 'no-cache',
+            credentials: 'omit',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json, text/plain, */*',
+                ...options.headers
+            }
+        });
+        
+        // Check if response is HTML (Google Apps Script fallback)
+        const contentType = response.headers.get('content-type');
+        if (contentType && contentType.includes('text/html')) {
+            // Parse HTML response to extract JSON
+            const htmlText = await response.text();
+            try {
+                // Try to extract JSON from HTML
+                const match = htmlText.match(/{.*}/s);
+                if (match) {
+                    return JSON.parse(match[0]);
+                }
+                // Try to find data in script
+                const scriptMatch = htmlText.match(/data\s*=\s*({.*?});/s);
+                if (scriptMatch) {
+                    return JSON.parse(scriptMatch[1]);
+                }
+                // Try postMessage data
+                const postMessageMatch = htmlText.match(/postMessage\s*\(\s*({.*?})\s*,/s);
+                if (postMessageMatch) {
+                    return JSON.parse(postMessageMatch[1]);
+                }
+                throw new Error('No JSON found in HTML response');
+            } catch (e) {
+                console.error('Failed to parse HTML response:', e);
+                throw new Error('Invalid response format');
+            }
+        }
+        
+        // For JSON responses
+        if (contentType && contentType.includes('application/json')) {
+            return await response.json();
+        }
+        
+        // Try to parse as JSON anyway
+        const text = await response.text();
+        try {
+            return JSON.parse(text);
+        } catch (e) {
+            throw new Error('Invalid JSON response');
+        }
+        
+    } catch (error) {
+        console.error('CORS fetch error:', error);
+        throw error;
+    }
+}
+
+// ============================================================
+// CHARGEMENT DES EMPLOYÉS
 // ============================================================
 async function loadEmployees() {
     try {
         showEmployeLoading(true);
         employe.disabled = true;
         
-        // DIRECT ACCESS - No proxy needed on office network
-        const response = await fetch(API_URL);
-        
-        if (!response.ok) {
-            throw new Error(`Erreur HTTP: ${response.status}`);
-        }
-        
-        const result = await response.json();
-        
-        // Check if access was denied
-        if (!result.success && result.error === "UNAUTHORIZED_IP") {
-            showAccessDenied(result.ip || "Inconnue");
-            return;
-        }
+        const result = await fetchWithCors(API_URL);
         
         if (result.success && result.data) {
             allEmployees = result.data;
@@ -113,50 +169,26 @@ async function loadEmployees() {
         
     } catch (error) {
         console.error("Erreur chargement employés:", error);
-        // Check if it's a CORS error
-        if (error.message.includes("fetch") || error.message.includes("network")) {
-            showError("Impossible de contacter le serveur. Vérifiez votre connexion réseau.");
-        } else {
-            showError("Impossible de charger la liste des employés. Vérifiez votre connexion.");
+        showError("Impossible de charger la liste des employés. Veuillez réessayer.");
+        // Try alternative endpoint
+        try {
+            // Try with a different approach
+            const response = await fetch(`${API_URL}?action=list`);
+            if (response.ok) {
+                const result = await response.json();
+                if (result.success && result.data) {
+                    allEmployees = result.data;
+                    populateEmployeeSelect(allEmployees);
+                    return;
+                }
+            }
+        } catch (e) {
+            console.error('Alternative fetch failed:', e);
         }
     } finally {
         showEmployeLoading(false);
         employe.disabled = false;
     }
-}
-
-// ============================================================
-// SHOW ACCESS DENIED
-// ============================================================
-function showAccessDenied(ip) {
-    const form = document.getElementById("attendanceForm");
-    const container = form.parentElement;
-    
-    // Hide form
-    form.style.display = 'none';
-    
-    // Remove existing denied message if any
-    const existing = document.getElementById('accessDenied');
-    if (existing) existing.remove();
-    
-    // Create access denied message
-    const deniedDiv = document.createElement('div');
-    deniedDiv.id = 'accessDenied';
-    deniedDiv.className = 'text-center p-4';
-    deniedDiv.innerHTML = `
-        <i class="bi bi-wifi-off" style="font-size: 4rem; color: #dc3545;"></i>
-        <h4 class="text-danger mt-3">ACCÈS NON AUTORISÉ</h4>
-        <p class="text-muted">Ce système est accessible uniquement depuis le réseau WiFi du bureau.</p>
-        <p class="small text-muted">Veuillez vous connecter au WiFi de l'entreprise.</p>
-        <hr>
-        <p class="small text-muted">IP détectée: <strong>${ip || 'Inconnue'}</strong></p>
-        <p class="small text-muted">IPs autorisées: 192.168.0.x, 153.67.139.198</p>
-        <button class="btn btn-outline-primary mt-3" onclick="location.reload()">
-            <i class="bi bi-arrow-clockwise me-1"></i>Réessayer
-        </button>
-    `;
-    
-    container.appendChild(deniedDiv);
 }
 
 // ============================================================
@@ -211,7 +243,7 @@ function showEmployeLoading(loading) {
 }
 
 // ============================================================
-// SOUMISSION DU FORMULAIRE - DIRECT ACCESS
+// SOUMISSION DU FORMULAIRE
 // ============================================================
 async function handleSubmit() {
     if (isSubmitting) return;
@@ -245,31 +277,16 @@ async function handleSubmit() {
         
         const url = `${API_URL}?${params.toString()}`;
         
-        console.log("Envoi direct:", url);
+        console.log("Envoi:", url);
         console.log("Heure Kisangani:", kisanganiTime);
         
-        const response = await fetch(url, {
-            method: 'GET',
-            headers: {
-                'Content-Type': 'application/json',
-            }
-        });
-        
-        if (!response.ok) {
-            throw new Error(`Erreur HTTP: ${response.status}`);
-        }
-        
-        const result = await response.json();
+        const result = await fetchWithCors(url);
         
         if (result.success) {
             const displayTime = result.data?.heure || getCurrentKisanganiTime();
             showSuccess(result, displayTime);
         } else {
-            if (result.error === "UNAUTHORIZED_IP") {
-                showAccessDenied(result.ip);
-            } else {
-                showError(result.message || "Erreur lors de l'enregistrement");
-            }
+            showError(result.message || "Erreur lors de l'enregistrement");
         }
         
     } catch (error) {
@@ -405,12 +422,6 @@ function resetForm() {
     form.reset();
     form.classList.remove("d-none");
     form.style.display = 'block';
-    
-    // Remove access denied message if present
-    const deniedDiv = document.getElementById('accessDenied');
-    if (deniedDiv) {
-        deniedDiv.remove();
-    }
     
     pauseTypeContainer.classList.add("d-none");
     typePause.value = "";
