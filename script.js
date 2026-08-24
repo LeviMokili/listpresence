@@ -1,8 +1,7 @@
 // ============================================================
-// CONFIGURATION
+// CONFIGURATION - YOUR GAS WEB APP URL
 // ============================================================
-// IMPORTANT: Replace this URL with your NEW deployment URL
-const API_URL = "https://script.google.com/macros/s/AKfycbzMYlcXgjiJ-O4NSOLa7t1zRQZTwo20Lz3aP8VuGlrLP0nzFgANnGLn8tT1QMRPeYnT/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbyF53T4bhCcObZ7_PZG9o1I1Bmavgns0nKiBcFMx5Vvjb8OEYjA9xe3utDzjEHzltcp/exec";
 const TIMEZONE = "Africa/Lubumbashi";
 
 // ============================================================
@@ -83,71 +82,49 @@ function handleCategorieChange() {
 }
 
 // ============================================================
-// FETCH WITH CORS - Handles CORS properly
+// JSONP REQUEST - The magic solution!
 // ============================================================
-async function fetchWithCors(url, options = {}) {
-    try {
-        // Add timestamp to prevent caching
+function jsonpRequest(url) {
+    return new Promise((resolve, reject) => {
+        const callbackName = 'jsonp_callback_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+        const script = document.createElement('script');
+        
+        // Add callback parameter
         const separator = url.includes('?') ? '&' : '?';
-        const urlWithTimestamp = `${url}${separator}_=${Date.now()}`;
+        script.src = url + separator + 'callback=' + callbackName;
         
-        const response = await fetch(urlWithTimestamp, {
-            ...options,
-            mode: 'cors',
-            cache: 'no-cache',
-            credentials: 'omit',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json, text/plain, */*',
-                ...options.headers
+        // Define callback function globally
+        window[callbackName] = function(data) {
+            delete window[callbackName];
+            document.body.removeChild(script);
+            resolve(data);
+        };
+        
+        // Handle errors
+        script.onerror = function() {
+            delete window[callbackName];
+            document.body.removeChild(script);
+            reject(new Error('JSONP request failed'));
+        };
+        
+        // Add timeout
+        const timeout = setTimeout(() => {
+            delete window[callbackName];
+            if (script.parentNode) {
+                document.body.removeChild(script);
             }
-        });
+            reject(new Error('Request timeout'));
+        }, 30000);
         
-        // Check if response is HTML (Google Apps Script fallback)
-        const contentType = response.headers.get('content-type');
-        if (contentType && contentType.includes('text/html')) {
-            // Parse HTML response to extract JSON
-            const htmlText = await response.text();
-            try {
-                // Try to extract JSON from HTML
-                const match = htmlText.match(/{.*}/s);
-                if (match) {
-                    return JSON.parse(match[0]);
-                }
-                // Try to find data in script
-                const scriptMatch = htmlText.match(/data\s*=\s*({.*?});/s);
-                if (scriptMatch) {
-                    return JSON.parse(scriptMatch[1]);
-                }
-                // Try postMessage data
-                const postMessageMatch = htmlText.match(/postMessage\s*\(\s*({.*?})\s*,/s);
-                if (postMessageMatch) {
-                    return JSON.parse(postMessageMatch[1]);
-                }
-                throw new Error('No JSON found in HTML response');
-            } catch (e) {
-                console.error('Failed to parse HTML response:', e);
-                throw new Error('Invalid response format');
-            }
-        }
+        // Override callback to clear timeout
+        const originalCallback = window[callbackName];
+        window[callbackName] = function(data) {
+            clearTimeout(timeout);
+            originalCallback(data);
+        };
         
-        // For JSON responses
-        if (contentType && contentType.includes('application/json')) {
-            return await response.json();
-        }
-        
-        // Try to parse as JSON anyway
-        const text = await response.text();
-        try {
-            return JSON.parse(text);
-        } catch (e) {
-            throw new Error('Invalid JSON response');
-        }
-        
-    } catch (error) {
-        console.error('CORS fetch error:', error);
-        throw error;
-    }
+        document.body.appendChild(script);
+    });
 }
 
 // ============================================================
@@ -158,7 +135,7 @@ async function loadEmployees() {
         showEmployeLoading(true);
         employe.disabled = true;
         
-        const result = await fetchWithCors(API_URL);
+        const result = await jsonpRequest(API_URL);
         
         if (result.success && result.data) {
             allEmployees = result.data;
@@ -169,22 +146,7 @@ async function loadEmployees() {
         
     } catch (error) {
         console.error("Erreur chargement employés:", error);
-        showError("Impossible de charger la liste des employés. Veuillez réessayer.");
-        // Try alternative endpoint
-        try {
-            // Try with a different approach
-            const response = await fetch(`${API_URL}?action=list`);
-            if (response.ok) {
-                const result = await response.json();
-                if (result.success && result.data) {
-                    allEmployees = result.data;
-                    populateEmployeeSelect(allEmployees);
-                    return;
-                }
-            }
-        } catch (e) {
-            console.error('Alternative fetch failed:', e);
-        }
+        showError("Impossible de charger la liste des employés. Vérifiez votre connexion.");
     } finally {
         showEmployeLoading(false);
         employe.disabled = false;
@@ -277,10 +239,10 @@ async function handleSubmit() {
         
         const url = `${API_URL}?${params.toString()}`;
         
-        console.log("Envoi:", url);
+        console.log("Envoi JSONP:", url);
         console.log("Heure Kisangani:", kisanganiTime);
         
-        const result = await fetchWithCors(url);
+        const result = await jsonpRequest(url);
         
         if (result.success) {
             const displayTime = result.data?.heure || getCurrentKisanganiTime();
