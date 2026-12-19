@@ -1,7 +1,7 @@
 // ============================================================
 // CONFIGURATION - YOUR GAS WEB APP URL
 // ============================================================
-const API_URL = "https://script.google.com/macros/s/AKfycbyF53T4bhCcObZ7_PZG9o1I1Bmavgns0nKiBcFMx5Vvjb8OEYjA9xe3utDzjEHzltcp/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbzrlHGlq5OIJtV5-NSxX9Rw8-QdLIxO0DJH2alCdoi0SbppQFOkIPKKIgBb-dLVEtRq/exec";
 const TIMEZONE = "Africa/Lubumbashi";
 
 // ============================================================
